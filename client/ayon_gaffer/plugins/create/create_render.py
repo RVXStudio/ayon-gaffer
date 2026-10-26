@@ -37,7 +37,9 @@ class CreateGafferRender(plugin.GafferCreatorBase):
                      instance=None) -> Gaffer.Node:
         node = BoxNodeManagerInstance.create(script, "RenderLayer", None)
 
-        if pre_create_data.get("use_selection", False) and len(self.selected_nodes) >= 1:
+        if (pre_create_data.get("use_selection", False)
+                and len(self.selected_nodes) >= 1
+                and "out" in self.selected_nodes[0]):
             node["in"].setInput(self.selected_nodes[0]["out"])
 
         node["layer_name"].setValue(instance.data["variant"])

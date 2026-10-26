@@ -673,6 +673,33 @@ def _update_range_on_layer(layer_node, range_type="custom", folder_cache={}):
     return results
 
 
+def create_render_layer_instance(script_node, node_version=None):
+    """
+    Boxnode create function for RenderLayer nodes. Instead of creating a bare
+    node it goes through the render creator, so the layer is a publish
+    instance right away. `node_version` is ignored, the creator always uses
+    the latest version.
+    """
+    from ayon_core.pipeline.create import CreateContext
+
+    set_root(script_node)
+
+    variant = (
+        get_current_project_settings()["gaffer"]
+        .get("create", {})
+        .get("CreateRenderLayer", {})
+        .get("default_variant", "layerName")
+    )
+
+    create_context = CreateContext(registered_host())
+    instance = create_context.create(
+        "io.ayon.creators.gaffer.render",
+        variant,
+        pre_create_data={"use_selection": bool(script_node.selection())},
+    )
+    return instance.transient_data["node"]
+
+
 def update_selected_container(main_window):
     window_widget = main_window._qtWidget()
     script_node = main_window.scriptNode()

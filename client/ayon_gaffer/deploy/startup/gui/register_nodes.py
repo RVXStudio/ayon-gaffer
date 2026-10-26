@@ -39,6 +39,10 @@ IECore.registerRunTimeTyped(
 boxnode_path = os.path.join(GAFFER_HOST_DIR, "api", "nodes", "boxnodes")
 ayon_gaffer.api.nodes.register_boxnode_path(boxnode_path)
 ayon_gaffer.api.pipeline.register_boxnode_paths_from_settings()
+ayon_gaffer.api.nodes.register_boxnode_create_function(
+    "RenderLayer",
+    ayon_gaffer.api.pipeline.create_render_layer_instance
+)
 ayon_gaffer.api.nodes.update_boxnode_menu(application)
 
 

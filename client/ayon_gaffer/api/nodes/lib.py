@@ -18,6 +18,10 @@ BOXNODE_MENU_PREFIX = "/AYON/boxnodes"
 
 BoxNodeManagerInstance = None
 
+# node types which are created with a custom function instead of the plain
+# BoxNodeManager.create, see register_boxnode_create_function
+_boxnode_create_functions = {}
+
 
 class BoxNodeManager():
     """
@@ -321,6 +325,17 @@ def registered_boxnodes():
     return BoxNodeManagerInstance.list()
 
 
+def register_boxnode_create_function(node_type, func):
+    """
+    Use `func` instead of the default BoxNodeManager.create when a boxnode
+    of `node_type` is created through `create_boxnode` (e.g. the node menu).
+
+    `func` is called as `func(script_node, node_version)` and should return
+    the created node.
+    """
+    _boxnode_create_functions[node_type] = func
+
+
 def create_boxnode(node_type, node_version=None, menu=None, script_node=None):
     import GafferUI
     global BoxNodeManagerInstance
@@ -331,6 +346,10 @@ def create_boxnode(node_type, node_version=None, menu=None, script_node=None):
     if menu is not None:
         scriptWindow = menu.ancestor(GafferUI.ScriptWindow)
         script_node = scriptWindow.scriptNode()
+
+    create_function = _boxnode_create_functions.get(node_type)
+    if create_function is not None:
+        return create_function(script_node, node_version)
 
     new_node = BoxNodeManagerInstance.create(
         script_node, node_type, node_version)
