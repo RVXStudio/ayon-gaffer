@@ -1,5 +1,4 @@
 import json
-import imath
 import qargparse
 from abc import abstractmethod
 
@@ -13,7 +12,6 @@ from ayon_core.pipeline import (
 from ayon_core.lib import (
     BoolDef
 )
-import ayon_api
 
 from ayon_gaffer.api import (
     get_root,
@@ -28,14 +26,7 @@ from ayon_core.lib import filter_profiles
 
 import ayon_gaffer.api.lib
 
-from ayon_gaffer.api.nodes import (
-    AyonPublishTask,
-    RenderLayerNode,
-)
-from ayon_gaffer.api.pipeline import AYON_ATTR_GROUP_KEY
-
 import Gaffer
-import imath
 
 from ayon_core.lib import Logger
 
@@ -140,23 +131,6 @@ class CreatorImprintReadMixin:
 
         imprint(node, ayon_data)
 
-    def _layer_imprint(
-        self, node: Gaffer.Node, data: dict, publish_node: Gaffer.Node
-            ):
-        # print("% LAYER Imprinting", node.getName())
-        # Instance id is the node's unique full name so we don't need to
-        # imprint as data. This makes it so that duplicating a node will
-        # correctly detect it as a new unique instance.
-        data.pop("instance_id", None)
-
-        # Prefix all keys
-        ayon_data = {}
-        for key, value in data.items():
-            key = f"{self.attr_prefix}{key}"
-            ayon_data[key] = value
-
-        imprint(node, ayon_data, group=publish_node.fullName())
-
 
 class GafferCreatorError(CreatorError):
     pass
@@ -173,6 +147,8 @@ class GafferCreatorBase(NewCreator, CreatorImprintReadMixin):
     default_variants = ["Main"]
     selected_nodes = []
     strip_task = True
+    # the node type collect_instances looks for instances on
+    node_type = Gaffer.Node
 
     @abstractmethod
     def _create_node(self,
@@ -265,7 +241,7 @@ class GafferCreatorBase(NewCreator, CreatorImprintReadMixin):
             identifiers = [self.identifier] + self.deprecated_identifiers
         else:
             identifiers = [self.identifier]
-        for node in script.children(Gaffer.Node):
+        for node in script.children(self.node_type):
             data = self._read(node)
             if data.get("creator_identifier") not in identifiers:
                 continue
@@ -315,245 +291,6 @@ class GafferCreatorBase(NewCreator, CreatorImprintReadMixin):
                 label="Use selection"
             )
         ]
-
-
-class GafferRenderCreator(NewCreator, CreatorImprintReadMixin):
-    """Creator which creates an instance per renderlayer upstream from each
-    publish job nodes
-
-    Child classes must implement `_create_node` to define the node to be
-    Created. Aside of that everything should already be handled by the base
-    class but can be overridden for special cases.
-
-    """
-    default_variants = ["Main"]
-    selected_nodes = []
-
-    @abstractmethod
-    def _create_node(self,
-                     product_name: str,
-                     pre_create_data: dict,
-                     script: Gaffer.ScriptNode,
-                     instance=None) -> Gaffer.Node:
-        """Create the relevant node type for the instance.
-
-        This only gets called on Create, update is handled automatically by
-        updating imprinted data on this node.
-
-        Arguments:
-            product_name (str): The product name to be created. Usually used
-                for the node's name.
-            pre_create_data (dict): The `pre_create_data` of the `create` call
-                of this Creator.
-            script (Gaffer.ScriptNode): The ScriptNode to use as a root for the
-                created node(s)
-            instance (None or Ayon Instance obj): The instance that the node being
-                crated for.
-
-        Returns:
-            Gaffer.Node: The created node.
-
-        """
-        pass
-
-    def create(self, product_name, instance_data, pre_create_data):
-        self.log.info('create()')
-        instance_data.update({
-            "id": AYON_INSTANCE_ID,
-            "productName": product_name
-        })
-
-        script = get_root()
-        assert script, "Must have a gaffer scene script as root"
-
-        # Register the CreatedInstance
-        instance = CreatedInstance(
-            product_type=self.product_type,
-            product_name=product_name,
-            data=instance_data,
-            creator=self,
-        )
-        # Create a box node for publishing
-        node = self._create_node(product_name, pre_create_data, script)
-
-        # add an annotation to highlight where this is publishing to
-        Gaffer.Metadata.registerValue(
-            node,
-            "annotation:user:text",
-            instance_data["folderPath"]
-        )
-        Gaffer.Metadata.registerValue(
-            node,
-            "annotation:user:color",
-            imath.Color3f(0.150000006, 0.25999999, 0.25999999)
-        )
-
-        data = instance.data_to_store()
-        self._imprint(node, data)
-
-        # Insert the transient data
-        instance.transient_data["node"] = node
-
-        # self._add_instance_to_context(instance)
-
-        # return instance
-        self.collect_instances()
-
-    def collect_instances(self):
-        self.log.info('Collecting instances!')
-        script = get_root()
-        assert script, "Must have a gaffer scene script as root"
-
-        if hasattr(self, "deprecated_identifiers"):
-            identifiers = [self.identifier] + self.deprecated_identifiers
-        else:
-            identifiers = [self.identifier]
-        for publish_node in script.children(AyonPublishTask):
-            data = self._read(publish_node)
-            if data.get("creator_identifier") not in identifiers:
-                self.log.info("{} - {}".format(
-                    data.get("creator_identifier"), self.identifier))
-                self.log.debug(f'Skipping {publish_node}, wrong creator id')
-                continue
-
-            layers = Gaffer.NodeAlgo.upstreamNodes(
-                publish_node,
-                RenderLayerNode
-            )
-
-            for layer in layers:
-                layer_name = layer['layer_name'].getValue().strip()
-
-                project_name = self.create_context.get_current_project_name()
-                layer_data = self._read(layer)
-                if layer_data.get("_attr_groups_"):
-                    layer_data = layer_data.get(publish_node.fullName(), {})
-                if layer_data.get("folderPath") is None:
-                    # we need to create the instance data for this layer
-
-                    folder_path = data["folderPath"]
-                    instance_data = {
-                        "task": data["task"],
-                        "variant": layer_name,
-                    }
-                    instance_data["folderPath"] = folder_path
-                    folder = ayon_api.get_folder_by_path(
-                        project_name, folder_path)
-                    task_entity = ayon_api.get_task_by_name(
-                        project_name, folder["id"], instance_data["task"]
-                    )
-                    product_name = self.get_product_name(
-                        project_name,
-                        folder,
-                        task_entity,
-                        layer_name,
-                        )
-
-                    if "layer" in layer_data.keys():
-                        del layer_data["label"]
-                    if "productName" in layer_data.keys():
-                        del layer_data["productName"]
-                    if "instance_id" in layer_data.keys():
-                        del layer_data["instance_id"]
-                    instance_data.update(layer_data)
-                    instance = CreatedInstance(
-                        product_type=self.product_type,
-                        product_name=product_name,
-                        data=instance_data,
-                        creator=self
-                    )
-                else:
-                    instance = CreatedInstance.from_existing(layer_data, self)
-                    # we want the folder path from the publish node, that the
-                    # renderlayer is connected into
-                    folder_path = data["folderPath"]
-                    folder = ayon_api.get_folder_by_path(
-                        project_name, folder_path)
-                    task_entity = ayon_api.get_task_by_name(
-                        project_name, folder["id"], layer_data["task"],)
-                    product_name = self.get_product_name(
-                        project_name,
-                        folder,
-                        task_entity,
-                        layer_name,
-                    )
-                    instance.data["variant"] = layer_name
-                instance.transient_data["node"] = layer
-                instance.transient_data["parent_publish_node"] = publish_node
-
-                new_label = f"{product_name} [{folder_path}]"
-
-                instance.data["label"] = new_label
-                self._add_instance_to_context(instance)
-        self.clean_render_layer_imprints()
-
-    def update_instances(self, update_list):
-        for instance, _changes in update_list:
-            # we imprint the layer nodes, not the publish nodes,
-            the_node = instance.transient_data["node"]
-            publish_node = instance.transient_data["parent_publish_node"]
-            new_data = instance.data_to_store()
-
-            # we remove some data, since that is set on the publish node
-            # and it makes no sense to be able to change one shot for all
-            # layers
-            publish_node_data = {}
-            for key in ["folderPath", "task"]:
-                publish_node_data[key] = new_data[key]
-                del new_data[key]
-
-            self._layer_imprint(the_node, new_data, publish_node)
-
-            self._imprint(publish_node, publish_node_data)
-            Gaffer.Metadata.registerValue(
-                publish_node,
-                "annotation:user:text",
-                publish_node_data["folderPath"]
-            )
-        self.clean_render_layer_imprints()
-
-    def remove_instances(self, instances):
-        pub_nodes_to_remove = []
-        for instance in instances:
-            # Remove the tool from the scene
-
-            node = instance.transient_data["parent_publish_node"]
-            pub_nodes_to_remove.append(node)
-
-        for instance in list(self.create_context.instances):
-            if instance.get('creator_identifier') == self.identifier:
-                pub_node = instance.transient_data["parent_publish_node"]
-                if pub_node in pub_nodes_to_remove:
-                    self._remove_instance_from_context(instance)
-
-        for pub_node in pub_nodes_to_remove:
-            parent = node.parent()
-            parent.removeChild(node)
-            del node
-
-    def clean_render_layer_imprints(self):
-        log.info("CLEANING IMPRINT")
-        nodes_to_check = []
-        for instance in list(self.create_context.instances):
-            if instance.get('creator_identifier') == self.identifier:
-                instance_node = instance.transient_data['node']
-                if instance_node not in nodes_to_check:
-                    nodes_to_check.append(instance_node)
-
-        for inode in nodes_to_check:
-            to_delete = []
-            output_plugs = inode["out_render"].outputs()
-            outputs = [f.node().fullName() for f in output_plugs]
-            if AYON_ATTR_GROUP_KEY not in inode["user"].keys():
-                continue
-            for child in inode["user"][AYON_ATTR_GROUP_KEY].children():
-                group_name = child["name"].getValue()
-                if group_name not in outputs:
-                    log.info(f"Cleaning out group [{group_name}]")
-                    to_delete.append(child)
-
-            for item in to_delete:
-                inode["user"][AYON_ATTR_GROUP_KEY].removeChild(item)
 
 
 class PlugSettingsMixin:
