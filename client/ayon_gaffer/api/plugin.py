@@ -223,8 +223,8 @@ class GafferCreatorBase(NewCreator, CreatorImprintReadMixin):
 
         # Insert the transient data
         instance.transient_data["node"] = node
-        new_label = self.create_nice_label(instance.data)
-        instance.data["label"] = new_label
+        #new_label = self.create_nice_label(instance.data)
+        #instance.data["label"] = new_label
 
         node.setName(
             f"{product_name}_{instance.data['folderPath'].split('/')[-1]}")
@@ -257,8 +257,8 @@ class GafferCreatorBase(NewCreator, CreatorImprintReadMixin):
 
             # Collect transient data
             created_instance.transient_data["node"] = node
-            new_label = self.create_nice_label(created_instance.data)
-            created_instance.data["label"] = new_label
+            # new_label = self.create_nice_label(created_instance.data)
+            # created_instance.data["label"] = new_label
             # new_label = f"{product_name} [{folder_path.split('/')[-1]}]"
             # instance.data["label"] = new_label
 
