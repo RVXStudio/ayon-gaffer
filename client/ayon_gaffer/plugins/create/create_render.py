@@ -51,6 +51,10 @@ class CreateGafferRender(plugin.GafferCreatorBase):
 
         return node
 
+    def _get_node_name(self, product_name, instance):
+        folder_name = instance.data["folderPath"].split("/")[-1]
+        return f"{folder_name}_{product_name}"
+
     def _get_frame_range(self):
         folder_entity = self.create_context.get_current_folder_entity()
         return (

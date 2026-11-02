@@ -226,12 +226,15 @@ class GafferCreatorBase(NewCreator, CreatorImprintReadMixin):
         #new_label = self.create_nice_label(instance.data)
         #instance.data["label"] = new_label
 
-        node.setName(
-            f"{product_name}_{instance.data['folderPath'].split('/')[-1]}")
+        node.setName(self._get_node_name(product_name, instance))
 
         self._add_instance_to_context(instance)
 
         return instance
+
+    def _get_node_name(self, product_name, instance):
+        folder_name = instance.data["folderPath"].split("/")[-1]
+        return f"{product_name}_{folder_name}"
 
     def collect_instances(self):
 
