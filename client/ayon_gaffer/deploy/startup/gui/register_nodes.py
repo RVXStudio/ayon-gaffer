@@ -39,8 +39,9 @@ IECore.registerRunTimeTyped(
 boxnode_path = os.path.join(GAFFER_HOST_DIR, "api", "nodes", "boxnodes")
 ayon_gaffer.api.nodes.register_boxnode_path(boxnode_path)
 ayon_gaffer.api.pipeline.register_boxnode_paths_from_settings()
-# RenderLayer nodes are created through the publisher's render creator
+# RenderLayer and Render2D nodes are created through the publisher's creators
 ayon_gaffer.api.nodes.hide_boxnode_from_menu("RenderLayer")
+ayon_gaffer.api.nodes.hide_boxnode_from_menu("Render2D")
 ayon_gaffer.api.nodes.update_boxnode_menu(application)
 
 
