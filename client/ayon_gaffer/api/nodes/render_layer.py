@@ -7,10 +7,15 @@ import GafferScene
 import IECore
 import Gaffer
 from ayon_core.lib import Logger
+import ayon_gaffer.api.pipeline
 
 DEFAULT_OUTPUT_PATH = "${project:rootDirectory}/${script:name}/{layer_name}"
 
 log = Logger.get_logger("ayon_gaffer.api.nodes.render_layer")
+
+
+def make_first_case(text):
+    return text[:1].upper() + text[1:]
 
 
 class RenderLayerNode(Gaffer.Box):
@@ -81,6 +86,22 @@ class RenderLayerNode(Gaffer.Box):
                 'annotation:user:text',
                 plug.getValue()
             )
+            self.update_publish_variant()
+
+    def update_publish_variant(self):
+        from ayon_gaffer.api import plugin
+        new_name = self["layer_name"].getValue()
+        data = plugin.read(self)
+        task = make_first_case(data["ayon_task"])
+        variant = make_first_case(new_name)
+        product_type = data["ayon_productType"]
+        data["ayon_variant"] = new_name
+        data["ayon_productName"] = f"{product_type}{task}{variant}"
+        ayon_gaffer.api.pipeline.imprint(
+                self,
+                data
+        )
+    
 
 
 Gaffer.Metadata.registerNode(
