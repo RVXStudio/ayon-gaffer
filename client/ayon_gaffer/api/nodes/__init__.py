@@ -6,6 +6,7 @@ from .lib import (
     register_boxnode_path,
     create_boxnode,
     register_boxnode_create_function,
+    hide_boxnode_from_menu,
     update_boxnode_menu,
     check_boxnode_versions,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "register_boxnode_path",
     "create_boxnode",
     "register_boxnode_create_function",
+    "hide_boxnode_from_menu",
     "update_boxnode_menu",
     "check_boxnode_versions",
     "RenderSettingsNode",

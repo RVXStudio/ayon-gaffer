@@ -22,6 +22,10 @@ BoxNodeManagerInstance = None
 # BoxNodeManager.create, see register_boxnode_create_function
 _boxnode_create_functions = {}
 
+# node types which are registered but not listed in the node menu, see
+# hide_boxnode_from_menu
+_boxnode_menu_hidden = set()
+
 
 class BoxNodeManager():
     """
@@ -336,6 +340,14 @@ def register_boxnode_create_function(node_type, func):
     _boxnode_create_functions[node_type] = func
 
 
+def hide_boxnode_from_menu(node_type):
+    """
+    Don't list boxnodes of `node_type` in the node menu. They are still
+    registered and can be created through the BoxNodeManager.
+    """
+    _boxnode_menu_hidden.add(node_type)
+
+
 def create_boxnode(node_type, node_version=None, menu=None, script_node=None):
     import GafferUI
     global BoxNodeManagerInstance
@@ -387,6 +399,8 @@ def update_boxnode_menu(application):
 
     boxnodes_dict = registered_boxnodes()
     for node_type, node_version_info in boxnodes_dict.items():
+        if node_type in _boxnode_menu_hidden:
+            continue
         menu_path = f"{BOXNODE_MENU_PREFIX}/{node_type}"
         nodeMenu.append(menu_path, partial(
                 create_boxnode,
