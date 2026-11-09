@@ -19,7 +19,7 @@ class CatalogueStorageModel(BaseSettingsModel):
 
 class GeneralSettingsModel(BaseSettingsModel):
     catalogue_storage: CatalogueStorageModel = SettingsField(
-        title="Catalogue storage",
+        title="Custom catalogue storage path",
         default_factory=CatalogueStorageModel
     )
 
