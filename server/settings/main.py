@@ -13,9 +13,14 @@ from .deadline import GafferDeadlineSettings, DEFAULT_DEADLINE_SETTINGS
 from .create_plugins import CreatorPluginsSettings, DEFAULT_CREATE_SETTINGS
 from .templated_workfile_build import TemplatedWorkfileBuildModel
 from .colors import NodeColorSettings, DEFAULT_COLOR_SETTINGS
-
+from .general import GeneralSettingsModel, DEFAULT_GENERAL_SETTINGS
+    
 
 class GafferSettings(BaseSettingsModel):
+    general: GeneralSettingsModel = SettingsField(
+        title="General",
+        default_factory=GeneralSettingsModel
+    )
     imageio: ImageIOSettings = SettingsField(
         default_factory=ImageIOSettings, title="Color Management (imageio)")
     load: LoaderPluginsModel = SettingsField(
@@ -43,6 +48,7 @@ class GafferSettings(BaseSettingsModel):
 
 
 DEFAULT_VALUES = {
+    "general": DEFAULT_GENERAL_SETTINGS,
     "imageio": DEFAULT_IMAGEIO_SETTINGS,
     "load": DEFAULT_LOADER_PLUGINS_SETTINGS,
     "node_preset_paths": [],
