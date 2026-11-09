@@ -1,7 +1,11 @@
 from ayon_core.pipeline import (
     get_representation_path,
+    get_current_context,
 )
+from ayon_core.lib import filter_profiles
+
 from ayon_gaffer.api import get_root, imprint_container
+import ayon_gaffer.api.lib
 import ayon_gaffer.api.plugin
 
 import Gaffer
@@ -19,13 +23,18 @@ class GafferLoadReference(ayon_gaffer.api.plugin.GafferLoaderBase):
     color = "orange"
     node_class = Gaffer.Reference
 
+    # Applied from settings
+    node_name_template = "{product[name]}"
+    node_name_profiles = []
+
     def load(self, context, name, namespace, data):
 
         script = get_root()
 
         path = self.filepath_from_context(context).replace("\\", "/")
 
-        reference = self.node_class(name)
+        node_name = self._get_node_name(context)
+        reference = self.node_class(node_name)
         script.addChild(reference)
         reference.load(path)
 
@@ -36,6 +45,27 @@ class GafferLoadReference(ayon_gaffer.api.plugin.GafferLoaderBase):
                           namespace=namespace,
                           context=context,
                           loader=self.__class__.__name__)
+
+    def _get_node_name(self, context):
+        """Resolve the node name from the matching profile, falling back to
+        the default node name template."""
+        template = self.node_name_template
+        product_type = context["product"]["productType"]
+        task_name = get_current_context().get("task_name") or ""
+
+        profile = filter_profiles(
+            self.node_name_profiles,
+            {"product_type": product_type, "task_name": task_name},
+            keys_order=["product_type", "task_name"],
+            logger=self.log
+        )
+        if profile and profile.get("node_name_template"):
+            template = profile["node_name_template"]
+
+        if not template:
+            return context["product"]["name"]
+
+        return ayon_gaffer.api.lib.node_name_from_template(template, context)
 
     def switch(self, container, context):
         self.update(container, context)
