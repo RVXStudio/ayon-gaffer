@@ -12,6 +12,10 @@ log = Logger.get_logger("ayon_gaffer.api.nodes.render_2d")
 
 class Render2D(Gaffer.Box):
 
+    # Last state of the "Open in external player" checkbox in the local
+    # render dialog, remembered for the session
+    _open_in_player = False
+
     def __init__(self, name="Render2D"):
         Gaffer.Box.__init__(self, name)
 
@@ -44,15 +48,55 @@ class Render2D(Gaffer.Box):
         frange = f"{start_frame}-{end_frame}"
         dispatcher["frameRange"].setValue(frange)
 
-        confirm = GafferUI.ConfirmationDialogue(
+        dialog = GafferUI.ConfirmationDialogue(
             title="Dispatch",
             message="Do you want to dispatch the job locally ?\n "
             "It freezes Gaffer and this can take up some time.\n "
             "You can check if the job status in the `Local Jobs` panel",
-        ).waitForConfirmation()
-        if confirm:
-            dispatcher.dispatch([self["ImageWriter"]])
-            GafferUI.ConfirmationDialogue(title="Job done", message="Job done").waitForConfirmation()
+        )
+        open_in_player = GafferUI.BoolWidget(
+            "Open in external player when done",
+            checked=Render2D._open_in_player
+        )
+        dialog._getWidget().append(open_in_player)
+
+        confirm = dialog.waitForConfirmation()
+        if not confirm:
+            return
+
+        # Remember the choice for the next local render this session
+        Render2D._open_in_player = open_in_player.getState()
+
+        dispatcher.dispatch([self["ImageWriter"]])
+
+        if Render2D._open_in_player:
+            self.open_in_external_player()
+
+        GafferUI.ConfirmationDialogue(title="Job done", message="Job done").waitForConfirmation()
+
+    def open_in_external_player(self):
+        """Open the rendered frames in the external player set in the
+        Gaffer preferences."""
+        import GafferUI
+        import ayon_gaffer.api.lib
+        import ayon_gaffer.api.pipeline
+
+        with GafferUI.ErrorDialogue.ErrorHandler(
+            title="Open in External Player"
+        ):
+            script = self.scriptNode()
+            path = ayon_gaffer.api.pipeline.expand_sequence_path(
+                script, self["fileName"].getValue())
+            if not path:
+                raise RuntimeError(f"No file name set on {self.getName()}.")
+
+            ayon_gaffer.api.lib.launch_external_player(
+                path,
+                self["startFrame"].getValue(),
+                self["endFrame"].getValue(),
+                ayon_gaffer.api.pipeline.get_script_fps(script),
+                script=script
+            )
 
     def read_from_render(self):
         read_node = GafferImage.ImageReader("ReadFromRender")

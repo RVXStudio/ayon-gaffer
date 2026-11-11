@@ -718,6 +718,17 @@ def update_selected_container(main_window):
     '''
 
 
+def expand_sequence_path(script, path):
+    """Expand context variables in `path` using the script's context, but
+    keep `#` frame padding so the path still describes the whole sequence.
+    """
+    substitutions = (
+        IECore.StringAlgo.Substitutions.AllSubstitutions
+        & ~IECore.StringAlgo.Substitutions.FrameSubstitutions
+    )
+    return script.context().substitute(path, substitutions)
+
+
 def get_image_reader_playback_data(node):
     """Get the path, frame range and fps to play an ImageReader's file.
 
@@ -731,11 +742,7 @@ def get_image_reader_playback_data(node):
     script = node.scriptNode()
     context = script.context()
 
-    substitutions = (
-        IECore.StringAlgo.Substitutions.AllSubstitutions
-        & ~IECore.StringAlgo.Substitutions.FrameSubstitutions
-    )
-    path = context.substitute(node["fileName"].getValue(), substitutions)
+    path = expand_sequence_path(script, node["fileName"].getValue())
     if not path:
         raise RuntimeError(f"No file set on {node.getName()}.")
 
@@ -745,7 +752,7 @@ def get_image_reader_playback_data(node):
     if "#" not in path:
         # A single image
         frame = int(context.getFrame())
-        return path, frame, frame, _get_script_fps(script)
+        return path, frame, frame, get_script_fps(script)
 
     if not os.path.isdir(os.path.dirname(path)):
         raise RuntimeError(f"Directory does not exist: {path}")
@@ -761,10 +768,10 @@ def get_image_reader_playback_data(node):
     if node["end"]["mode"].getValue() != no_mask:
         end = node["end"]["frame"].getValue()
 
-    return path, start, end, _get_script_fps(script)
+    return path, start, end, get_script_fps(script)
 
 
-def _get_script_fps(script):
+def get_script_fps(script):
     fps = script["framesPerSecond"].getValue()
     return int(fps) if fps.is_integer() else fps
 
