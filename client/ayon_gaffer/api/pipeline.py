@@ -222,8 +222,6 @@ class GafferHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
         self.update_root_context_variables(script_node)
         self.update_ocio_settings(script_node)
         ayon_gaffer.api.lib.create_multishot_context_vars(script_node)
-        ayon_gaffer.api.lib.set_framerate(script_node)
-        ayon_gaffer.api.lib.set_frame_range(script_node)
         log.debug(f'Adding childAddedSignal to {script_node}')
         script_node.childAddedSignal().connect(
             self.connect_render_layer_signals,
@@ -249,6 +247,10 @@ class GafferHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
         if len(script_node.children(Gaffer.Node)) > 0:
             log.info("This is not an empty script being opened, let's don't do anything")
             return
+        
+        # ok this is a new empty script. Let's set the framerange + rate
+        ayon_gaffer.api.lib.set_framerate(script_node)
+        ayon_gaffer.api.lib.set_frame_range(script_node)
 
         log.info("Building from template")
         try:
