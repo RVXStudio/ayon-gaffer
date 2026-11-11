@@ -1166,3 +1166,103 @@ def set_plugs_from_settings(node, plugs):
             target_plug.setValue(plug_value)
         except Exception as err:
             log.error(f"ERROR: {err}")
+
+
+def get_external_player_settings(
+        script: Optional[Gaffer.ScriptNode] = None) -> Tuple[str, str]:
+    """Get the external player executable and argument template.
+
+    These are set in Gaffer's preferences, registered by the
+    `register_player_preferences.py` startup script.
+
+    Args:
+        script: Script node used to find the application root. Defaults to
+            the current AYON root script.
+
+    Returns:
+        tuple: (executable, arguments template)
+    """
+    if script is None:
+        from ayon_gaffer.api.pipeline import get_root
+        script = get_root()
+
+    application_root = script.ancestor(Gaffer.ApplicationRoot)
+    if application_root is None:
+        raise RuntimeError(
+            "Unable to find the Gaffer application root from script node.")
+
+    preferences = application_root["preferences"]
+    if "externalPlayer" not in preferences:
+        raise RuntimeError(
+            "External player preferences are not registered.")
+
+    player_plug = preferences["externalPlayer"]
+    return (
+        player_plug["executable"].getValue(),
+        player_plug["arguments"].getValue()
+    )
+
+
+def build_external_player_command(
+        path: str,
+        start: int,
+        end: int,
+        fps: float,
+        script: Optional[Gaffer.ScriptNode] = None) -> List[str]:
+    """Build the command line used to launch the external player.
+
+    The argument template tokens `{path}`, `{start}`, `{end}` and `{fps}`
+    are replaced with the given values.
+
+    Args:
+        path: Path to the frames, in the format the player expects.
+        start: First frame.
+        end: Last frame.
+        fps: Framerate.
+        script: Script node used to look up the preferences.
+
+    Returns:
+        list: Executable followed by its arguments.
+    """
+    import shlex
+
+    executable, arguments = get_external_player_settings(script)
+    if not executable:
+        raise RuntimeError(
+            "No external player set in the Gaffer preferences.")
+
+    # Split first so a path with spaces stays a single argument
+    try:
+        args = [
+            arg.format(path=path, start=start, end=end, fps=fps)
+            for arg in shlex.split(arguments)
+        ]
+    except (KeyError, IndexError, ValueError) as err:
+        raise RuntimeError(
+            f"Invalid external player arguments '{arguments}': {err}"
+        ) from err
+
+    return [executable] + args
+
+
+def launch_external_player(
+        path: str,
+        start: int,
+        end: int,
+        fps: float,
+        script: Optional[Gaffer.ScriptNode] = None):
+    """Launch the external player set in the Gaffer preferences.
+
+    Args:
+        path: Path to the frames, in the format the player expects.
+        start: First frame.
+        end: Last frame.
+        fps: Framerate.
+        script: Script node used to look up the preferences.
+
+    Returns:
+        subprocess.Popen: The detached player process.
+    """
+    command = build_external_player_command(path, start, end, fps, script)
+    log.info(f"Launching external player: {command}")
+    return ayon_core.lib.run_detached_process(command)
