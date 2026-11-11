@@ -175,6 +175,39 @@ def _install_boxnode_context_menu():
         __boxnode_context_menu, scoped=False)
 
 
+def _install_imagereader_context_menu():
+    """Add an 'Open in External Player' context menu item to ImageReader
+    nodes, which opens the node's file in the player set in the Gaffer
+    preferences (see register_player_preferences.py).
+    """
+    import GafferImage
+
+    def __imagereader_context_menu(graphEditor, node, menuDefinition):
+
+        if not isinstance(node, GafferImage.ImageReader):
+            return
+
+        menuDefinition.append(
+            "/externalPlayerDivider",
+            {
+                "divider": True
+            }
+        )
+
+        menuDefinition.append(
+            "/Open in External Player",
+            {
+                "command": functools.partial(
+                    ayon_gaffer.api.pipeline.open_image_reader_in_external_player,
+                    node,
+                    graphEditor)
+            }
+        )
+
+    GafferUI.GraphEditor.nodeContextMenuSignal().connect(
+        __imagereader_context_menu, scoped=False)
+
+
 def _install_ayon_menu():
     definition = GafferUI.ScriptWindow.menuDefinition(application)
     definition.append(menu_label, {"subMenu": ayon_menu})
@@ -261,6 +294,7 @@ _install_ayon()
 _install_ayon_menu()
 
 _install_boxnode_context_menu()
+_install_imagereader_context_menu()
 
 scripts_list = application.root()["scripts"]  # noqa
 scripts_list.childAddedSignal().connect(_on_scene_new, scoped=False)

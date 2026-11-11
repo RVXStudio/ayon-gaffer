@@ -1211,11 +1211,13 @@ def build_external_player_command(
         script: Optional[Gaffer.ScriptNode] = None) -> List[str]:
     """Build the command line used to launch the external player.
 
-    The argument template tokens `{path}`, `{start}`, `{end}` and `{fps}`
-    are replaced with the given values.
+    The argument template tokens `{path}`, `{path_printf}`, `{start}`,
+    `{end}` and `{fps}` are replaced with the given values. `{path_printf}`
+    is `path` with each run of `#` replaced by printf style padding, e.g.
+    `beauty.####.exr` -> `beauty.%04d.exr`.
 
     Args:
-        path: Path to the frames, in the format the player expects.
+        path: Path to the frames, using `#` for frame padding.
         start: First frame.
         end: Last frame.
         fps: Framerate.
@@ -1231,10 +1233,19 @@ def build_external_player_command(
         raise RuntimeError(
             "No external player set in the Gaffer preferences.")
 
+    path_printf = re.sub(
+        r"#+", lambda match: f"%0{len(match.group(0))}d", path)
+
     # Split first so a path with spaces stays a single argument
     try:
         args = [
-            arg.format(path=path, start=start, end=end, fps=fps)
+            arg.format(
+                path=path,
+                path_printf=path_printf,
+                start=start,
+                end=end,
+                fps=fps
+            )
             for arg in shlex.split(arguments)
         ]
     except (KeyError, IndexError, ValueError) as err:

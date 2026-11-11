@@ -22,6 +22,8 @@ PLUG_NAME = "externalPlayer"
 
 ARGUMENT_TOKENS = {
     "path": "Path to the frames, e.g. `/renders/beauty.####.exr`.",
+    "path_printf": "Path to the frames with printf style padding, e.g. "
+                   "`/renders/beauty.%04d.exr`.",
     "start": "First frame of the sequence.",
     "end": "Last frame of the sequence.",
     "fps": "Framerate.",
@@ -35,7 +37,7 @@ if PLUG_NAME not in preferences:
         defaultValue="/opt/openrv32/bin/rv"
     )
     player_plug["arguments"] = Gaffer.StringPlug(
-        defaultValue="{path} -in {start} -out {end} -fps {fps}"
+        defaultValue="{path_printf} -in {start} -out {end} -fps {fps}"
     )
     preferences[PLUG_NAME] = player_plug
 
