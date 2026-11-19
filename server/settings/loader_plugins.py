@@ -125,6 +125,44 @@ class LoadSceneModel(BaseSettingsModel):
     )
 
 
+class LoadReferenceNameProfileModel(BaseSettingsModel):
+    _layout = "expanded"
+    product_type: list[str] = SettingsField(
+        title="Loaded product type",
+        default_factory=list
+    )
+    task_name: list[str] = SettingsField(
+        title="Current task",
+        default_factory=list
+    )
+    node_name_template: str = SettingsField(
+        default="",
+        title="Node name template"
+    )
+
+
+class LoadReferenceModel(BaseSettingsModel):
+    enabled: bool = SettingsField(
+        title="Enabled"
+    )
+    node_name_template: str = SettingsField(
+        default="{product[name]}",
+        title="Default node name template",
+        description=(
+            "Used when no node name profile matches the loaded product "
+            "type and current task."
+        )
+    )
+    node_name_profiles: list[LoadReferenceNameProfileModel] = SettingsField(
+        default_factory=list,
+        title="Node name profiles",
+        description=(
+            "Pick the Reference node name template based on the loaded "
+            "product type and the current task."
+        )
+    )
+
+
 class LoadImageUdimProfiles(BaseSettingsModel):
     _layout = "expanded"
     product_type: list[str] = SettingsField(
@@ -176,6 +214,11 @@ class LoaderPluginsModel(BaseSettingsModel):
     GafferLoadScene: LoadSceneModel = SettingsField(
         default_factory=LoadSceneModel,
         title="Load Scene"
+    )
+
+    GafferLoadReference: LoadReferenceModel = SettingsField(
+        default_factory=LoadReferenceModel,
+        title="Load Reference"
     )
 
     GafferLoadImageReader: LoadImageModel = SettingsField(
@@ -234,6 +277,11 @@ DEFAULT_LOADER_PLUGINS_SETTINGS = {
             ],
             "extra_nodes_profiles": []
         }
+    },
+    "GafferLoadReference": {
+        "enabled": True,
+        "node_name_template": "{product[name]}",
+        "node_name_profiles": []
     },
     "GafferLoadImageReader": {
         "enabled": True,
