@@ -28,7 +28,6 @@ from ayon_core.pipeline import (
 )
 from ayon_core.pipeline.template_data import get_template_data_with_names
 
-from ayon_gaffer.api.nodes import AyonPublishTask
 from ayon_gaffer import GAFFER_HOST_DIR
 import ayon_gaffer.api.nodes
 import ayon_gaffer.api.lib
@@ -622,19 +621,11 @@ def _update_range_on_layer(layer_node, range_type="custom", folder_cache={}):
     RANGE_TYPES = ["custom", "layer_range"]
     if range_type not in RANGE_TYPES:
         raise RuntimeError(f"Range type needs to be 'custom' or 'layer_range', not '{range_type}'")  # noqa: E501
-    # get target folder
-    publish_nodes = Gaffer.NodeAlgo.downstreamNodes(
-                layer_node,
-                AyonPublishTask
-            )
-    if len(publish_nodes) == 0:
-        log.info("no publish node connected; doing nothing")
+    # get target folder from the layer's instance data
+    if "ayon_folderPath" not in layer_node["user"].keys():
+        log.info(f"no 'ayon_folderPath' on {layer_node}; doing nothing")
         return
-    publish_node = publish_nodes[0]  # take the closest one
-    if "ayon_folderPath" not in publish_node["user"].keys():
-        log.error(f"no 'ayon_folderPath' on {publish_node}")
-        return
-    folder_path = publish_node["user"]["ayon_folderPath"].getValue()
+    folder_path = layer_node["user"]["ayon_folderPath"].getValue()
     project_name = registered_host().get_current_project_name()
     if folder_path in folder_cache.keys():
         folder_attr = folder_cache[folder_path]
@@ -651,7 +642,7 @@ def _update_range_on_layer(layer_node, range_type="custom", folder_cache={}):
     results = []
     active_range_type = layer_node["frame_range"].getValue()
     if active_range_type not in RANGE_TYPES:
-        layer_node["range_type"].setValue(RANGE_TYPES[0])
+        layer_node["frame_range"].setValue(RANGE_TYPES[0])
         results.append(f"Changed 'frame_range' on {layer_node.getName()}")
     # now fetch the current value
     try:
@@ -680,6 +671,33 @@ def _update_range_on_layer(layer_node, range_type="custom", folder_cache={}):
                 f"Updating {layer_node.getName()}, {active_range_type}: {frame_range}"  # noqa: E501
             )
     return results
+
+
+def create_render_layer_instance(script_node, node_version=None):
+    """
+    Boxnode create function for RenderLayer nodes. Instead of creating a bare
+    node it goes through the render creator, so the layer is a publish
+    instance right away. `node_version` is ignored, the creator always uses
+    the latest version.
+    """
+    from ayon_core.pipeline.create import CreateContext
+
+    set_root(script_node)
+
+    variant = (
+        get_current_project_settings()["gaffer"]
+        .get("create", {})
+        .get("CreateRenderLayer", {})
+        .get("default_variant", "layerName")
+    )
+
+    create_context = CreateContext(registered_host())
+    instance = create_context.create(
+        "io.ayon.creators.gaffer.render",
+        variant,
+        pre_create_data={"use_selection": bool(script_node.selection())},
+    )
+    return instance.transient_data["node"]
 
 
 def update_selected_container(main_window):

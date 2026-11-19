@@ -22,7 +22,7 @@ Gaffer.Metadata.registerNode(
     AyonPublishTask,
     "description",
     """
-    I designate a publish context. Feed me RenderLayers!
+    Deprecated: RenderLayer nodes are now publish instances themselves.
     """,
 
     "nodeGadget:color", imath.Color3f(0.3203125, 0.125, 0),
