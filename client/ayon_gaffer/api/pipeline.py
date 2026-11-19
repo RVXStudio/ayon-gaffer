@@ -736,3 +736,75 @@ def update_selected_container(main_window):
     import ayon_gaffer.api.pipeline as gap
     reload(gap)
     '''
+
+
+def expand_sequence_path(script, path):
+    """Expand context variables in `path` using the script's context, but
+    keep `#` frame padding so the path still describes the whole sequence.
+    """
+    substitutions = (
+        IECore.StringAlgo.Substitutions.AllSubstitutions
+        & ~IECore.StringAlgo.Substitutions.FrameSubstitutions
+    )
+    return script.context().substitute(path, substitutions)
+
+
+def get_image_reader_playback_data(node):
+    """Get the path, frame range and fps to play an ImageReader's file.
+
+    Context variables are expanded, but `#` frame padding is kept so the
+    whole sequence is played. The frame range is taken from the node's
+    start/end frame mask if set, else from the files on disk, else from
+    the script frame range.
+    """
+    import GafferImage
+
+    script = node.scriptNode()
+    context = script.context()
+
+    path = expand_sequence_path(script, node["fileName"].getValue())
+    if not path:
+        raise RuntimeError(f"No file set on {node.getName()}.")
+
+    start = int(script["frameRange"]["start"].getValue())
+    end = int(script["frameRange"]["end"].getValue())
+
+    if "#" not in path:
+        # A single image
+        frame = int(context.getFrame())
+        return path, frame, frame, get_script_fps(script)
+
+    if not os.path.isdir(os.path.dirname(path)):
+        raise RuntimeError(f"Directory does not exist: {path}")
+
+    sequence = IECore.ls(path)
+    if sequence:
+        frames = sequence.frameList.asList()
+        start, end = min(frames), max(frames)
+
+    no_mask = GafferImage.ImageReader.FrameMaskMode.None_
+    if node["start"]["mode"].getValue() != no_mask:
+        start = node["start"]["frame"].getValue()
+    if node["end"]["mode"].getValue() != no_mask:
+        end = node["end"]["frame"].getValue()
+
+    return path, start, end, get_script_fps(script)
+
+
+def get_script_fps(script):
+    fps = script["framesPerSecond"].getValue()
+    return int(fps) if fps.is_integer() else fps
+
+
+def open_image_reader_in_external_player(node, graph_editor):
+    """Open an ImageReader's file in the external player set in the
+    Gaffer preferences, showing an error dialog if it fails."""
+    import GafferUI
+
+    with GafferUI.ErrorDialogue.ErrorHandler(
+        title="Open in External Player",
+        parentWindow=graph_editor.ancestor(GafferUI.Window)
+    ):
+        path, start, end, fps = get_image_reader_playback_data(node)
+        ayon_gaffer.api.lib.launch_external_player(
+            path, start, end, fps, script=node.scriptNode())
