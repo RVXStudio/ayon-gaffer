@@ -385,7 +385,7 @@ def imprint(node: Gaffer.Node,
 
     for key, value in data.items():
         # Dict to JSON
-        if isinstance(value, dict):
+        if isinstance(value, (dict, list)):
             value = json.dumps(value)
             value = f"{JSON_PREFIX}{value}"
 
@@ -412,6 +412,8 @@ def imprint(node: Gaffer.Node,
         if value is None:
             value = "<None>"
 
+        
+
         # Generate new plug with value as default value
         if isinstance(value, str):
             plug = Gaffer.StringPlug(key, defaultValue=value, flags=FLAGS)
@@ -423,7 +425,7 @@ def imprint(node: Gaffer.Node,
             plug = Gaffer.IntPlug(key, defaultValue=value, flags=FLAGS)
         else:
             raise TypeError(
-                f"Unsupported value type: {type(value)} -> {value}"
+                f"Unsupported value type: {type(value)} -> {value}, {key}"
             )
 
         if section:
