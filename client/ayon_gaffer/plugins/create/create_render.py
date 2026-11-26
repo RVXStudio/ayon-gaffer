@@ -7,8 +7,14 @@ from ayon_gaffer.api.nodes import RenderLayerNode
 from ayon_gaffer.api.nodes.lib import BoxNodeManagerInstance
 
 
-class CreateGafferRender(plugin.GafferCreatorBase):
-    """Creates a RenderLayer node which is itself the publish instance"""
+class CreateGafferRender(
+    plugin.LegacyRenderPublishMixin, plugin.GafferCreatorBase
+):
+    """Creates a RenderLayer node which is itself the publish instance.
+
+    Also collects instances from the deprecated AyonPublishTask setups, see
+    `plugin.LegacyRenderPublishMixin`.
+    """
     identifier = "io.ayon.creators.gaffer.render"
     deprecated_identifiers = ["io.openpype.creators.gaffer.render"]
     label = "Render"
@@ -67,8 +73,41 @@ class CreateGafferRender(plugin.GafferCreatorBase):
     def create_nice_label(self, instance_data):
         return f"{instance_data['productName']} [{instance_data['folderPath']}]"
 
+    def collect_instances(self):
+        super().collect_instances()
+        identifiers = [self.identifier] + self.deprecated_identifiers
+        self._collect_legacy_instances(identifiers)
+
     def update_instances(self, update_list):
-        super().update_instances(update_list)
-        for created_inst, _changes in update_list:
+        legacy = [
+            item for item in update_list
+            if plugin.is_legacy_render_instance(item[0])
+        ]
+        new_style = [
+            item for item in update_list
+            if not plugin.is_legacy_render_instance(item[0])
+        ]
+
+        super().update_instances(new_style)
+        for created_inst, _changes in new_style:
             node = created_inst.transient_data["node"]
             node["layer_name"].setValue(created_inst["variant"])
+
+        # legacy instances take their variant from the layer name, not the
+        # other way around
+        for created_inst, _changes in legacy:
+            self._update_legacy_instance(created_inst)
+        if legacy:
+            self._clean_legacy_layer_imprints()
+
+    def remove_instances(self, instances):
+        legacy = [
+            instance for instance in instances
+            if plugin.is_legacy_render_instance(instance)
+        ]
+        super().remove_instances([
+            instance for instance in instances
+            if not plugin.is_legacy_render_instance(instance)
+        ])
+        if legacy:
+            self._remove_legacy_instances(legacy)

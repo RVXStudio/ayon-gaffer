@@ -317,7 +317,7 @@ def imprint(node: Gaffer.Node,
         node (Gaffer.Node): The node to store the data on.
             This can also be the workfile's root script node.
         data (dict): The key, values to store.
-            Any `dict` values will be treated as JSON data and stored as
+            Any `dict` or `list` values will be treated as JSON data and stored as
             string with `JSON:::` as a prefix to the value.
         section (str): Used to register the plug into a subsection in
             the user data allowing them to group data together.
@@ -384,8 +384,8 @@ def imprint(node: Gaffer.Node,
         parent_plug.addChild(nv_plug)
 
     for key, value in data.items():
-        # Dict to JSON
-        if isinstance(value, dict):
+        # Dict and list (e.g. the instance's 'families') to JSON
+        if isinstance(value, (dict, list, tuple)):
             value = json.dumps(value)
             value = f"{JSON_PREFIX}{value}"
 
@@ -617,15 +617,33 @@ def update_range_on_layers(layer_nodes):
         dlg.close()
 
 
+def _get_layer_folder_path(layer_node):
+    """The folder path a RenderLayer node publishes to, or None.
+
+    Taken from the layer's own instance data, or for layers feeding a
+    (deprecated) AyonPublishTask from the closest such publish node.
+    """
+    if "ayon_folderPath" in layer_node["user"]:
+        return layer_node["user"]["ayon_folderPath"].getValue()
+
+    from ayon_gaffer.api.nodes import AyonPublishTask
+
+    for publish_node in Gaffer.NodeAlgo.downstreamNodes(
+            layer_node, AyonPublishTask):
+        if "ayon_folderPath" in publish_node["user"]:
+            return publish_node["user"]["ayon_folderPath"].getValue()
+    return None
+
+
 def _update_range_on_layer(layer_node, range_type="custom", folder_cache={}):
     RANGE_TYPES = ["custom", "layer_range"]
     if range_type not in RANGE_TYPES:
         raise RuntimeError(f"Range type needs to be 'custom' or 'layer_range', not '{range_type}'")  # noqa: E501
     # get target folder from the layer's instance data
-    if "ayon_folderPath" not in layer_node["user"].keys():
-        log.info(f"no 'ayon_folderPath' on {layer_node}; doing nothing")
+    folder_path = _get_layer_folder_path(layer_node)
+    if folder_path is None:
+        log.info(f"no 'ayon_folderPath' for {layer_node}; doing nothing")
         return
-    folder_path = layer_node["user"]["ayon_folderPath"].getValue()
     project_name = registered_host().get_current_project_name()
     if folder_path in folder_cache.keys():
         folder_attr = folder_cache[folder_path]
