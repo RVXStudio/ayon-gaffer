@@ -1,6 +1,9 @@
 import json
+import imath
 import qargparse
 from abc import abstractmethod
+
+import ayon_api
 
 from ayon_core.pipeline import (
     Creator as NewCreator,
@@ -19,7 +22,12 @@ from ayon_gaffer.api import (
 )
 from ayon_gaffer.api.pipeline import (
     imprint,
-    JSON_PREFIX
+    JSON_PREFIX,
+    AYON_ATTR_GROUP_KEY,
+)
+from ayon_gaffer.api.nodes import (
+    AyonPublishTask,
+    RenderLayerNode,
 )
 from ayon_core.pipeline import AYON_INSTANCE_ID
 from ayon_core.lib import filter_profiles
@@ -190,7 +198,7 @@ class GafferCreatorBase(NewCreator, CreatorImprintReadMixin):
         product_name = instance_data["productName"]
 
         return f"{product_name}"
-
+    
     def create(self, product_name, instance_data, pre_create_data):
         instance_data.update({
             "id": AYON_INSTANCE_ID,
@@ -294,6 +302,222 @@ class GafferCreatorBase(NewCreator, CreatorImprintReadMixin):
                 label="Use selection"
             )
         ]
+
+
+def is_legacy_render_instance(instance):
+    """Whether the instance comes from a legacy AyonPublishTask setup, see
+    `LegacyRenderPublishMixin`."""
+    return "parent_publish_node" in instance.transient_data
+
+
+class LegacyRenderPublishMixin:
+    """DEPRECATED: support for the pre 0.5.18 way of render publishing.
+
+    There an AyonPublishTask node carried the folder and task, and an
+    instance was made for each RenderLayer node upstream of it. The layer's
+    own instance data is imprinted in a group, named after the publish
+    node's full name, under the layer's `user.ayon_attr_group` plug, so one
+    layer can feed several publish nodes.
+
+    Now a RenderLayer node is the instance itself. This mixin keeps old
+    scripts publishing for a while: legacy instances can be collected,
+    updated and removed, but not created.
+
+    To be used together with `CreatorImprintReadMixin` on a Creator.
+    Legacy instances have the publish node in
+    `transient_data["parent_publish_node"]`, see `is_legacy_render_instance`.
+    """
+
+    def _is_new_style_render_layer(self, layer, identifiers):
+        """Whether the layer is an instance itself (the new way), in which
+        case it isn't collected again through a publish node."""
+        data = self._read(layer)
+        return (
+            not data.get("_attr_groups_")
+            and data.get("creator_identifier") in identifiers
+        )
+
+    def _layer_imprint(
+        self, node: Gaffer.Node, data: dict, publish_node: Gaffer.Node
+    ):
+        # Instance id is derived from the node names, don't imprint it
+        data.pop("instance_id", None)
+
+        # Prefix all keys
+        ayon_data = {}
+        for key, value in data.items():
+            key = f"{self.attr_prefix}{key}"
+            ayon_data[key] = value
+
+        imprint(node, ayon_data, group=publish_node.fullName())
+
+    def _collect_legacy_instances(self, identifiers):
+        script = get_root()
+        assert script, "Must have a gaffer scene script as root"
+        project_name = self.create_context.get_current_project_name()
+
+        for publish_node in script.children(AyonPublishTask):
+            data = self._read(publish_node)
+            if data.get("creator_identifier") not in identifiers:
+                continue
+
+            folder_path = data.get("folderPath")
+            folder = ayon_api.get_folder_by_path(project_name, folder_path)
+            if folder is None:
+                self.log.warning(
+                    f"Skipping {publish_node.fullName()}, folder "
+                    f"'{folder_path}' not found in project {project_name}.")
+                continue
+
+            layers = [
+                layer
+                for layer in Gaffer.NodeAlgo.upstreamNodes(
+                    publish_node, RenderLayerNode)
+                if not self._is_new_style_render_layer(layer, identifiers)
+            ]
+            if not layers:
+                continue
+
+            self.log.warning(
+                f"{publish_node.fullName()} uses the deprecated "
+                "AyonPublishTask render publishing. Use RenderLayer nodes "
+                "as instances instead.")
+
+            for layer in layers:
+                instance = self._create_legacy_instance(
+                    project_name, folder, data, publish_node, layer)
+                self._add_instance_to_context(instance)
+
+        self._clean_legacy_layer_imprints()
+
+    def _create_legacy_instance(
+        self, project_name, folder, publish_data, publish_node, layer
+    ):
+        layer_name = layer["layer_name"].getValue().strip()
+        folder_path = publish_data["folderPath"]
+
+        layer_data = self._read(layer)
+        if layer_data.get("_attr_groups_"):
+            layer_data = layer_data.get(publish_node.fullName(), {})
+
+        # folder and task always come from the publish node
+        task_name = publish_data.get("task")
+        task_entity = None
+        if task_name:
+            task_entity = ayon_api.get_task_by_name(
+                project_name, folder["id"], task_name)
+
+        # the variant follows the layer name
+        product_name = self.get_product_name(
+            project_name,
+            folder,
+            task_entity,
+            layer_name,
+        )
+
+        context_data = {
+            "folderPath": folder_path,
+            "task": task_name,
+            "variant": layer_name,
+        }
+
+        if layer_data.get("creator_identifier") is None:
+            # first time this layer is collected for this publish node
+            for key in ("label", "productName", "instance_id"):
+                layer_data.pop(key, None)
+            instance_data = dict(layer_data)
+            instance_data.update(context_data)
+            instance = CreatedInstance(
+                product_type=self.product_type,
+                product_name=product_name,
+                data=instance_data,
+                creator=self
+            )
+        else:
+            layer_data.update(context_data)
+            layer_data["productName"] = product_name
+            # a layer can feed several publish nodes, keep the ids unique
+            layer_data["instance_id"] = (
+                f"{publish_node.fullName()}:{layer.fullName()}")
+            instance = CreatedInstance.from_existing(layer_data, self)
+
+        instance.transient_data["node"] = layer
+        instance.transient_data["parent_publish_node"] = publish_node
+        instance.data["label"] = f"{product_name} [{folder_path}]"
+        return instance
+
+    def _update_legacy_instance(self, instance):
+        # the layer node gets the instance data, the publish node gets the
+        # folder and task, since those are shared by all its layers
+        layer = instance.transient_data["node"]
+        publish_node = instance.transient_data["parent_publish_node"]
+        new_data = instance.data_to_store()
+
+        publish_node_data = {
+            key: new_data.pop(key) for key in ("folderPath", "task")
+        }
+        self._layer_imprint(layer, new_data, publish_node)
+
+        self._imprint(publish_node, publish_node_data)
+        Gaffer.Metadata.registerValue(
+            publish_node,
+            "annotation:user:text",
+            publish_node_data["folderPath"]
+        )
+        Gaffer.Metadata.registerValue(
+            publish_node,
+            "annotation:user:color",
+            imath.Color3f(0.150000006, 0.25999999, 0.25999999)
+        )
+
+    def _remove_legacy_instances(self, instances):
+        """Removing a legacy instance removes its publish node, and with it
+        the instances of all layers feeding that publish node."""
+        publish_nodes = []
+        for instance in instances:
+            publish_node = instance.transient_data["parent_publish_node"]
+            if publish_node not in publish_nodes:
+                publish_nodes.append(publish_node)
+
+        for instance in list(self.create_context.instances):
+            if (instance.get("creator_identifier") == self.identifier
+                    and is_legacy_render_instance(instance)
+                    and instance.transient_data["parent_publish_node"]
+                    in publish_nodes):
+                self._remove_instance_from_context(instance)
+
+        for publish_node in publish_nodes:
+            parent = publish_node.parent()
+            if parent is not None:
+                parent.removeChild(publish_node)
+
+    def _clean_legacy_layer_imprints(self):
+        """Remove imprinted groups for publish nodes a layer no longer
+        feeds into."""
+        layers = []
+        for instance in list(self.create_context.instances):
+            if (instance.get("creator_identifier") == self.identifier
+                    and is_legacy_render_instance(instance)):
+                layer = instance.transient_data["node"]
+                if layer not in layers:
+                    layers.append(layer)
+
+        for layer in layers:
+            if AYON_ATTR_GROUP_KEY not in layer["user"]:
+                continue
+            downstream = {
+                node.fullName()
+                for node in Gaffer.NodeAlgo.downstreamNodes(
+                    layer, AyonPublishTask)
+            }
+            group_plug = layer["user"][AYON_ATTR_GROUP_KEY]
+            for child in list(group_plug.children()):
+                group_name = child["name"].getValue()
+                if group_name not in downstream:
+                    log.info(
+                        f"Cleaning out group [{group_name}] on "
+                        f"{layer.fullName()}")
+                    group_plug.removeChild(child)
 
 
 class PlugSettingsMixin:

@@ -90,6 +90,15 @@ class RenderLayerNode(Gaffer.Box):
 
     def update_publish_variant(self):
         from ayon_gaffer.api import plugin
+
+        # Only layers that are instances themselves. Layers feeding a
+        # (deprecated) AyonPublishTask keep their data in groups and get
+        # their variant from the layer name when instances are collected.
+        user = self["user"]
+        if ("ayon_creator_identifier" not in user
+                or ayon_gaffer.api.pipeline.AYON_ATTR_GROUP_KEY in user):
+            return
+
         new_name = self["layer_name"].getValue()
         data = plugin.read(self)
         task = make_first_case(data["ayon_task"])
