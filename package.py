@@ -1,6 +1,6 @@
 name = "gaffer"
 title = "Gaffer"
-version = "0.5.18-dev"
+version = "0.6.0-dev"
 
 client_dir = "ayon_gaffer"
 
